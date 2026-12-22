@@ -8,9 +8,11 @@
 // or `openai` catalog (api, thinking levels, prompt-cache and tool compat,
 // prices, context window). Claude therefore goes through the gateway's
 // /v1/messages and GPT through its /v1/responses, the way Pi talks to the
-// vendors directly, instead of both through /v1/chat/completions. The GPT-6.2
-// models, which Pi's catalog only has from 1.6.0 on, carry a copy of that
-// metadata for an older Pi.
+// vendors directly, instead of both through /v1/chat/completions. GPT-6.1
+// Terra, the GPT-6.2 models and the newest Claude models (Opus 5.6, Sonnet 5.6,
+// Fable 5.2), which Pi's catalog only has from 1.5.0 (Terra), 1.6.0 (GPT-6.2),
+// 1.5.1 (Fable 5.2) and 1.11.0 (the 5.6 models) on, carry a copy of that metadata for an older Pi
+// (lib/pi-catalog.js).
 //
 // The provider streams Claude like Pi's built-in `anthropic` provider and GPT
 // like its built-in `openai` provider, with one change: a model call the gateway
@@ -19,58 +21,18 @@
 // turns, compaction, branch summaries and bug-report summaries alike.
 import { createAssistantMessageEventStream, createProvider, envApiKeyAuth } from "@earendil-works/pi-ai";
 import { builtinProviders, getBuiltinModel } from "@earendil-works/pi-ai/providers/all";
+import { NOT_IN_OLDER_PI } from "./lib/pi-catalog.js";
 
-const CLAUDE = ["claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
-const GPT = ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna", "gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-luna", "gpt-5.6-terra"];
-
-// Used only when Pi's catalog has no such model (Pi before 1.6.0): the entries of
-// Pi 1.6.0's `openai` catalog (pi-ai dist/providers/data/openai.json).
-const GPT_6_2 = {
-  api: "openai-responses",
-  reasoning: true,
-  input: ["text", "image"],
-  contextWindow: 272000,
-  maxTokens: 128000,
-  thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max" },
-  compat: {
-    supportsStrictMode: true,
-    supportsOpenAIGrammarTools: true,
-    supportsAdditionalTools: true,
-    supportsToolSearch: true,
-    supportsMidConvoSystemMessages: true,
-    supportsExplicitPromptCacheMode: true,
-    supportsMidConvoEffort: true,
-  },
-  inputLimits: {
-    maxRequestBytes: 536870912,
-    images: { maxPerRequest: 1500, resize: { maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80 } },
-  },
-  type: "chat",
-};
-const NOT_IN_OLDER_PI = {
-  "openai/gpt-6.2-sol": {
-    ...GPT_6_2,
-    name: "GPT-6.2 Sol",
-    cost: {
-      input: 2,
-      output: 10,
-      cacheRead: 0.1,
-      cacheWrite: 2.5,
-      tiers: [{ inputTokensAbove: 272000, input: 4, output: 15, cacheRead: 0.2, cacheWrite: 5 }],
-    },
-  },
-  "openai/gpt-6.2-astra": {
-    ...GPT_6_2,
-    name: "GPT-6.2 Astra",
-    cost: {
-      input: 8,
-      output: 40,
-      cacheRead: 0.4,
-      cacheWrite: 10,
-      tiers: [{ inputTokensAbove: 272000, input: 16, output: 60, cacheRead: 0.8, cacheWrite: 20 }],
-    },
-  },
-};
+const CLAUDE = [
+  "claude-fable-5-2",
+  "claude-fable-5-1",
+  "claude-opus-5-6",
+  "claude-opus-5-5",
+  "claude-sonnet-5-6",
+  "claude-sonnet-5-5",
+  "claude-haiku-5-5",
+];
+const GPT = ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna", "gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-luna", "gpt-5.6-terra"];
 
 // A model call the gateway answered with HTTP 499 ("Client Closed Request"): a
 // hop behind Pi (the gateway or what it calls) dropped its request for this call
@@ -118,20 +80,18 @@ export default function (pi) {
   const root = configured.replace(/\/+$/, "").replace(/\/v1$/, "");
 
   const missing = [];
-  const derive = (provider, id, baseUrl, { from = id, name } = {}) => {
-    const model = getBuiltinModel(provider, from) ?? NOT_IN_OLDER_PI[`${provider}/${from}`];
+  const derive = (provider, id, baseUrl) => {
+    const model = getBuiltinModel(provider, id) ?? NOT_IN_OLDER_PI[`${provider}/${id}`];
     if (!model) {
-      missing.push(id === from ? `${provider}/${from}` : `${id} (from ${provider}/${from})`);
+      missing.push(`${provider}/${id}`);
       return undefined;
     }
-    return { ...model, id, name: name ?? model.name, provider: "litellm", baseUrl };
+    return { ...model, id, provider: "litellm", baseUrl };
   };
 
   const models = [
     ...CLAUDE.map((id) => derive("anthropic", id, root)),
     ...GPT.map((id) => derive("openai", id, `${root}/v1`)),
-    // Not in Pi's catalog yet: same prices as gpt-6.1-sol (see models.json).
-    derive("openai", "gpt-6.1-terra", `${root}/v1`, { from: "gpt-6.1-sol", name: "GPT-6.1 Terra" }),
   ].filter(Boolean);
 
   // A model missing from Pi's catalog is skipped, which can also change which

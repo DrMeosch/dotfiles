@@ -94,6 +94,12 @@ if [ -f "$home/.config/alacritty/current-theme.toml" ]; then
   cp "$home/.config/alacritty/current-theme.toml" "$work/seed"
   echo "# edited by atc" >"$home/.config/alacritty/current-theme.toml"
 fi
+# So is Pi's settings.json, which Pi and /compact-at write to.
+pi_settings="$home/.pi/agent/settings.json"
+if [ -f "$pi_settings" ]; then
+  cp "$pi_settings" "$work/pi-seed"
+  sed -i 's/"theme": "[^"]*"/"theme": "mine"/' "$pi_settings"
+fi
 dwm_head="$(git -C "$dwm" rev-parse HEAD)"
 # A local build and an edit in the checkout, and a newer commit upstream: a rebuild
 # must leave the checkout exactly as it is (no pull, reset or overwrite).
@@ -133,6 +139,13 @@ if cmp -s "$checkout/home/.config/alacritty/themes/rose-pine-moon.toml" "$work/s
   ok "current-theme.toml was seeded from rose-pine-moon"
 else
   bad "current-theme.toml was not seeded from rose-pine-moon"
+fi
+
+if [ -f "$pi_settings" ] && [ ! -L "$pi_settings" ] && cmp -s "$checkout/home/.pi/agent/settings.json" "$work/pi-seed" &&
+  grep -q '"theme": "mine"' "$pi_settings"; then
+  ok "Pi's settings.json is a plain file seeded from the repo, and a later activation keeps its values"
+else
+  bad "Pi's settings.json is missing, a link, not seeded from the repo, or was overwritten"
 fi
 
 l="$home/.local/bin/atc"

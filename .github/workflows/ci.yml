@@ -103,10 +103,22 @@ jobs:
       - name: Pi Jev capture extension
         run: ./.github/scripts/test-pi-jev-capture.mjs
 
-      # With a fake pi and a fake model catalog: the litellm models on a Pi with and without GPT-6.2,
-      # and that a 499 from the gateway is made retryable.
+      # With a fake pi and a fake model catalog: the litellm models on a Pi with and without the newest
+      # GPT and Claude models, and that a 499 from the gateway is made retryable.
       - name: Pi LiteLLM provider extension
         run: ./.github/scripts/test-pi-litellm-provider.mjs
+
+      # The machine's own settings.json: created from the repo's, and later defaults added to it.
+      - name: Pi settings seeding
+        run: ./.github/scripts/test-seed-pi-settings.sh
+
+      # With a fake pi and a throwaway agent directory: the /compact-at command (parsing, saving in
+      # settings.json, per-model values, reset) and the compaction defaults settings.json ships,
+      # against the model metadata of a published pi-ai, which the copied entries must match too.
+      - name: Pi compaction threshold extension
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/pi-ai" @earendil-works/pi-ai@1.11.0
+          PI_AI_DIR="$RUNNER_TEMP/pi-ai/node_modules/@earendil-works/pi-ai" ./.github/scripts/test-pi-compaction-threshold.mjs
 
       # Upgrade from the old single-symlink Alacritty layout and the dwm checkout,
       # in a throwaway home.

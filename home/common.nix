@@ -115,7 +115,7 @@ in
     fi
   '';
 
-  # Shared agent instructions for Claude / Codex / opencode, plus Claude settings.
+  # Shared agent instructions for Claude / Codex / opencode / Pi, plus Claude settings.
   home.file.".claude/settings.json".source =
     config.lib.file.mkOutOfStoreSymlink "${dotfiles}/home/.claude/settings.json";
   home.file.".claude/CLAUDE.md".source =
@@ -123,6 +123,8 @@ in
   home.file.".codex/AGENTS.md".source =
     config.lib.file.mkOutOfStoreSymlink "${dotfiles}/home/AGENTS.md";
   home.file.".config/opencode/AGENTS.md".source =
+    config.lib.file.mkOutOfStoreSymlink "${dotfiles}/home/AGENTS.md";
+  home.file.".pi/agent/AGENTS.md".source =
     config.lib.file.mkOutOfStoreSymlink "${dotfiles}/home/AGENTS.md";
 
   # Keep Pi's credential and runtime state local by linking only authored files.
@@ -132,6 +134,11 @@ in
     config.lib.file.mkOutOfStoreSymlink "${dotfiles}/home/.pi/agent/extensions";
   home.file.".pi/agent/models.json".source =
     config.lib.file.mkOutOfStoreSymlink "${dotfiles}/home/.pi/agent/models.json";
-  home.file.".pi/agent/settings.json".source =
-    config.lib.file.mkOutOfStoreSymlink "${dotfiles}/home/.pi/agent/settings.json";
+  # settings.json is mutable state (Pi and /compact-at write to it), so each machine has
+  # its own file, seeded from the repo's. After linkGeneration, which removes the link
+  # into the checkout that older revisions had.
+  home.activation.piSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    PATH="${pkgs.jq}/bin:$PATH" $DRY_RUN_CMD "${dotfiles}/scripts/seed-pi-settings.sh" \
+      "${dotfiles}/home/.pi/agent/settings.json" "$HOME/.pi/agent/settings.json"
+  '';
 }
