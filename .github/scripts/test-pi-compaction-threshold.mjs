@@ -51,9 +51,9 @@ const codexGpt = model("openai-codex", "gpt-test", 272000);
 
 /**
  * Pi with the extension loaded and `current` selected. Like Pi, settings are read from the file again after
- * a reload (which loads the extension anew, as a new runtime), and `notes` collects every notification.
+ * a reload (which loads the extension anew, as a new runtime), `projectOverrides` are per-model settings of the project, and `notes` collects every notification.
  */
-function startPi(current, { reloadFails, reloadRefused } = {}) {
+function startPi(current, { reloadFails, reloadRefused, projectOverrides } = {}) {
   const session = { model: current, notes: [], reloads: 0 };
   const load = () => {
     const handlers = {};
@@ -61,7 +61,12 @@ function startPi(current, { reloadFails, reloadRefused } = {}) {
     const api = {
       on: (name, fn) => (handlers[name] = fn),
       registerCommand: (name, command) => (commands[name] = command),
-      getSettings: () => JSON.parse(readFileSync(join(process.env.TEST_AGENT_DIR, "settings.json"), "utf8")),
+      getSettings: () => {
+        const settings = JSON.parse(readFileSync(join(process.env.TEST_AGENT_DIR, "settings.json"), "utf8"));
+        // As Pi merges a project's .pi/settings.json over the global file.
+        if (projectOverrides) settings.compaction = { ...settings.compaction, modelOverrides: { ...settings.compaction?.modelOverrides, ...projectOverrides } };
+        return settings;
+      },
     };
     ext.default(api);
     session.command = commands["compact-at"];
@@ -104,16 +109,22 @@ test("a threshold is a number of tokens, with an optional k or m", () => {
   }
 });
 
-test("only Claude models on anthropic and litellm with a window above the default threshold have a default", () => {
-  const threshold = ext.CLAUDE_DEFAULT_THRESHOLD;
-  assert.equal(ext.defaultThreshold(claude), threshold);
-  assert.equal(ext.defaultThreshold(gatewayClaude), threshold);
-  assert.equal(ext.defaultThreshold(model("anthropic", "claude-x", threshold + 1)), threshold);
-  assert.equal(ext.defaultThreshold(model("anthropic", "claude-x", threshold)), undefined, "a window that is not larger keeps Pi's reserve");
-  assert.equal(ext.defaultThreshold(smallClaude), undefined);
-  assert.equal(ext.defaultThreshold(gpt), undefined);
-  assert.equal(ext.defaultThreshold(model("litellm", "gpt-test", 1000000)), undefined, "a big window alone is not enough");
-  assert.equal(ext.defaultThreshold(model("openai", "claude-x", 1000000)), undefined, "nor is the model name on another provider");
+test("Claude on anthropic and litellm, and GPT on openai-codex and litellm, have a default when the window is large enough", () => {
+  for (const [provider, id, contextWindow, expected] of [
+    ["anthropic", "claude-x", 1000000, 300000],
+    ["litellm", "claude-x", 1000000, 300000],
+    ["anthropic", "claude-x", 300001, 300000],
+    ["anthropic", "claude-x", 300000, undefined], // a window that is not larger keeps Pi's reserve
+    ["anthropic", "claude-x", 200000, undefined],
+    ["openai-codex", "gpt-x", 500000, 250000],
+    ["openai-codex", "gpt-x", 272000, undefined],
+    ["litellm", "gpt-x", 272000, 232000],
+    ["openai", "gpt-x", 272000, undefined],
+    ["openai", "claude-x", 1000000, undefined],
+    ["litellm", "other", 1000000, undefined],
+  ]) {
+    assert.equal(ext.defaultThreshold(model(provider, id, contextWindow)), expected, `${provider}/${id} ${contextWindow}`);
+  }
 });
 
 test("the command's providers are the OpenAI ones, litellm and anthropic", () => {
@@ -231,6 +242,15 @@ test("a new value is saved, applied by a reload, confirmed afterwards, and kept 
   assert.deepEqual(read(dir).compaction.modelOverrides["anthropic/claude-test-big"], { reserveTokens: 750000 });
 });
 
+test("a value the project's own settings override is reported as having no effect there", async () => {
+  const dir = agentDir({});
+  const notes = await startPi(claude, { projectOverrides: { "anthropic/claude-test-big": { reserveTokens: 900000 } } }).run("250k");
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].level, "warning");
+  assert.match(notes[0].message, /set to 250,000 tokens\. It has no effect here: .* sets 100,000 tokens\./);
+  assert.deepEqual(read(dir).compaction.modelOverrides["anthropic/claude-test-big"], { reserveTokens: 750000 }, "saved for other projects");
+});
+
 test("a value belongs to the model it was set for", async () => {
   const dir = agentDir({});
   const pi = startPi(claude);
@@ -265,16 +285,16 @@ test("reset restores the model's default: the shipped Claude threshold, or Pi's 
 test("a value that is not a number, is zero or below, or does not fit the window is refused with the allowed range", async () => {
   const dir = agentDir({ theme: "x" });
   const pi = startPi(gpt);
-  for (const value of ["abc", "0", "-100k", "1.5", "272001", "300k", "2m", "2,5k", "100,000", "default"]) {
+  for (const value of ["abc", "0", "-100k", "1.5", "272001", "1", "19999", "300k", "2m", "2,5k", "100,000", "default"]) {
     const notes = await pi.run(value);
     assert.equal(notes.length, 1, value);
     assert.equal(notes[0].level, "error", value);
-    assert.match(notes[0].message, /Allowed: 1 to 272,000 tokens/, `${value} names the range of this model's window`);
+    assert.match(notes[0].message, /Allowed: 20,000 to 272,000 tokens/, `${value} names the range of this model's window`);
   }
   assert.equal(pi.reloads, 0, "no reload");
   assert.deepEqual(read(dir), { theme: "x" }, "nothing saved");
   assert.equal((await pi.run("272000")).at(-1).level, "info", "the whole window fits");
-  assert.equal((await pi.run("1")).at(-1).level, "info");
+  assert.equal((await pi.run("20k")).at(-1).level, "info");
 });
 
 test("another provider's model, and no model, are refused", async () => {
@@ -346,28 +366,48 @@ test("a session start without a pending confirmation says nothing", async () => 
 const PI_AI = process.env.PI_AI_DIR;
 const skip = !PI_AI && !process.env.CI && "PI_AI_DIR is not set";
 
-test("settings.json gives every offered Claude model with a larger window the default threshold", { skip }, async () => {
+/** What the published pi-ai at PI_AI_DIR has, and the models this configuration offers on top of it. */
+async function published() {
   assert.ok(PI_AI, "PI_AI_DIR names the pi-ai package to take the model metadata from");
-  symlinkSync(resolve(PI_AI), join(work, "node_modules/@earendil-works/pi-ai"));
+  const dir = join(work, "node_modules/@earendil-works/pi-ai");
+  if (!existsSync(dir)) symlinkSync(resolve(PI_AI), dir);
   const provider = join(work, "litellm-provider.mjs");
   copyFileSync(join(dirname(EXTENSION), "litellm-provider.js"), provider);
-  mkdirSync(join(work, "lib"));
+  mkdirSync(join(work, "lib"), { recursive: true });
   copyFileSync(join(dirname(EXTENSION), "lib/pi-catalog.js"), join(work, "lib/pi-catalog.js"));
 
   let litellm;
   process.env.LITELLM_BASE_URL = "https://gateway.example";
   (await import(pathToFileURL(provider).href)).default({ on: () => {}, registerProvider: (registered) => (litellm = registered.getModels()) });
-  const { getBuiltinModels } = await import(pathToFileURL(join(resolve(PI_AI), "dist/providers/all.js")).href);
-  const added = JSON.parse(readFileSync(join(REPO, "home/.pi/agent/models.json"), "utf8")).providers.anthropic.models;
-  const anthropic = new Map([...getBuiltinModels("anthropic"), ...added].map((m) => [m.id, { ...m, provider: "anthropic" }]));
+  const { getBuiltinModels, getBuiltinModel } = await import(pathToFileURL(join(resolve(PI_AI), "dist/providers/all.js")).href);
+  const { NOT_IN_OLDER_PI } = await import(pathToFileURL(join(work, "lib/pi-catalog.js")).href);
+  const custom = JSON.parse(readFileSync(join(REPO, "home/.pi/agent/models.json"), "utf8")).providers;
+  const direct = (name) => [...new Map([...getBuiltinModels(name), ...custom[name].models].map((m) => [m.id, { ...m, provider: name }])).values()];
+  return { litellm, direct, custom, getBuiltinModel, NOT_IN_OLDER_PI };
+}
 
+test("settings.json gives every offered model that has a default threshold exactly that one", { skip }, async () => {
+  const { litellm, direct } = await published();
   const { compaction } = JSON.parse(readFileSync(SHIPPED_SETTINGS, "utf8"));
-  for (const offered of [litellm, [...anthropic.values()]]) {
-    const large = offered.filter((m) => m.id.startsWith("claude-") && m.contextWindow > ext.CLAUDE_DEFAULT_THRESHOLD);
-    assert.ok(large.length > 0);
-    for (const { provider: name, id, contextWindow } of large) {
-      const reserve = compaction.modelOverrides[`${name}/${id}`]?.reserveTokens;
-      assert.equal(contextWindow - reserve, ext.CLAUDE_DEFAULT_THRESHOLD, `${name}/${id}`);
-    }
+  const expected = {};
+  for (const offered of [litellm, direct("anthropic"), direct("openai-codex")]) {
+    const withDefault = offered.filter((m) => ext.defaultThreshold(m) !== undefined);
+    assert.ok(withDefault.length > 0);
+    for (const m of withDefault) expected[`${m.provider}/${m.id}`] = { reserveTokens: m.contextWindow - ext.defaultThreshold(m) };
+  }
+  assert.deepEqual(compaction.modelOverrides, expected);
+});
+
+test("the copied model metadata is what Pi publishes, apart from strict tools on the 5.6 models", { skip }, async () => {
+  const { custom, getBuiltinModel, NOT_IN_OLDER_PI } = await published();
+  const copies = Object.entries(NOT_IN_OLDER_PI).map(([key, copy]) => [...key.split("/"), copy]);
+  for (const name of ["openai-codex", "anthropic"]) for (const { id, ...copy } of custom[name].models) copies.push([name, id, copy]);
+  for (const [provider, id, copy] of copies) {
+    const entry = structuredClone(getBuiltinModel(provider, id));
+    assert.ok(entry, `${provider}/${id} is published`);
+    if (/^claude-(opus|sonnet)-5-6$/.test(id)) entry.compat.supportsStrictTools = false;
+    // The fields a copy may leave out, because Pi fills them in.
+    for (const field of ["id", "provider", "baseUrl", "api", "type"]) if (!(field in copy)) delete entry[field];
+    assert.deepEqual(copy, entry, `${provider}/${id}`);
   }
 });

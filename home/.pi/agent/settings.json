@@ -79,6 +79,45 @@
       },
       "litellm/claude-haiku-5-5": {
         "reserveTokens": 700000
+      },
+      "openai-codex/gpt-6.1-sol": {
+        "reserveTokens": 250000
+      },
+      "openai-codex/gpt-6.1-terra": {
+        "reserveTokens": 250000
+      },
+      "openai-codex/gpt-6.2-sol": {
+        "reserveTokens": 250000
+      },
+      "litellm/gpt-6.2-sol": {
+        "reserveTokens": 40000
+      },
+      "litellm/gpt-6.2-astra": {
+        "reserveTokens": 40000
+      },
+      "litellm/gpt-6.1-sol": {
+        "reserveTokens": 40000
+      },
+      "litellm/gpt-6.1-terra": {
+        "reserveTokens": 40000
+      },
+      "litellm/gpt-6-sol": {
+        "reserveTokens": 40000
+      },
+      "litellm/gpt-6-luna": {
+        "reserveTokens": 40000
+      },
+      "litellm/gpt-6-astra": {
+        "reserveTokens": 40000
+      },
+      "litellm/gpt-5.6-sol": {
+        "reserveTokens": 40000
+      },
+      "litellm/gpt-5.6-luna": {
+        "reserveTokens": 40000
+      },
+      "litellm/gpt-5.6-terra": {
+        "reserveTokens": 40000
       }
     }
   },

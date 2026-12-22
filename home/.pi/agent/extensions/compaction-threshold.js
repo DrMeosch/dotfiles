@@ -13,19 +13,29 @@
 // setting. The value stays in settings.json, so it survives a restart, and it
 // belongs to the model it was set for.
 //
-// Default: a Claude model on `anthropic` or `litellm` whose window is above
-// 300,000 tokens compacts at 300,000 (settings.json ships that for the models
-// Pi has today; `reset` restores it, also for a model added later). Any other
-// model uses Pi's ordinary reserve (16,384 tokens, `compaction.reserveTokens`).
+// Defaults (settings.json ships them for the models Pi has today; `reset` restores
+// them, also for a model added later):
+//   Claude on `anthropic` or `litellm`, window above 300,000    300,000
+//   GPT on `openai-codex`, window above 272,000                 250,000
+//   GPT on `litellm`                                            232,000
+// The last one keeps requests clear of 272,000 input tokens, above which OpenAI's
+// API prices the whole request higher; Pi's count is an estimate, hence the gap.
+// Any other model uses Pi's ordinary reserve (16,384 tokens, `compaction.reserveTokens`).
 import { mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
 export const PROVIDERS = ["openai", "openai-codex", "litellm", "anthropic"];
-export const CLAUDE_DEFAULT_THRESHOLD = 300000;
 // Pi's default for compaction.reserveTokens, used when settings.json sets none.
 const PI_DEFAULT_RESERVE = 16384;
-const CLAUDE_PROVIDERS = ["litellm", "anthropic"];
+// The model families with a default of their own: a window above `above` compacts at `threshold`.
+const DEFAULTS = [
+  { providers: ["litellm", "anthropic"], prefix: "claude-", above: 300000, threshold: 300000 },
+  { providers: ["openai-codex"], prefix: "gpt-", above: 272000, threshold: 250000 },
+  { providers: ["litellm"], prefix: "gpt-", above: 232000, threshold: 232000 },
+];
+// A lower threshold leaves hardly any room next to the system prompt and the messages a compaction keeps.
+export const MIN_THRESHOLD = 20000;
 const UNITS = { "": 1, k: 1000, m: 1000000 };
 
 const tokens = (n) => n.toLocaleString("en-US");
@@ -33,13 +43,14 @@ const isObject = (value) => typeof value === "object" && value !== null && !Arra
 const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
 const keyOf = (model) => `${model.provider}/${model.id}`;
 
-/** The window up to which a threshold is allowed: the model's context window. */
-export const allowedRange = (model) => `Allowed: 1 to ${tokens(model.contextWindow)} tokens, e.g. 300k or 300000.`;
+/** The thresholds allowed for a model: up to its context window. */
+export const allowedRange = (model) => `Allowed: ${tokens(MIN_THRESHOLD)} to ${tokens(model.contextWindow)} tokens, e.g. 300k or 300000.`;
 
 /** The threshold a model has without any saved value of its own, or undefined for Pi's ordinary reserve. */
 export function defaultThreshold(model) {
-  const claude = CLAUDE_PROVIDERS.includes(model.provider) && model.id.startsWith("claude-");
-  return claude && model.contextWindow > CLAUDE_DEFAULT_THRESHOLD ? CLAUDE_DEFAULT_THRESHOLD : undefined;
+  return DEFAULTS.find(
+    ({ providers, prefix, above }) => providers.includes(model.provider) && model.id.startsWith(prefix) && model.contextWindow > above,
+  )?.threshold;
 }
 
 /** `300k`, `1.5m` or `300000` as a token count: `{ tokens }`, or `{ error }` for anything else or a count of zero or less. */
@@ -165,10 +176,18 @@ const PENDING = Symbol.for("compact-at.pending-confirmation");
 
 export default function (pi) {
   pi.on("session_start", (_event, ctx) => {
-    const message = globalThis[PENDING];
+    const pending = globalThis[PENDING];
     delete globalThis[PENDING];
+    if (!pending || !ctx.hasUI) return;
+    // The command writes the global settings.json, but a project's .pi/settings.json wins over it.
+    const { reserve } = resolveReserve(pi.getSettings(), pending.model);
+    const effective = pending.model.contextWindow - reserve;
+    const [message, level] =
+      effective === pending.threshold
+        ? [pending.done, "info"]
+        : [`${pending.done} It has no effect here: this project's .pi/settings.json sets ${reserve === undefined ? "an invalid value" : `${tokens(effective)} tokens`}.`, "warning"];
     // Pi redraws once the reload has finished, which would wipe a notification made right now.
-    if (message && ctx.hasUI) setTimeout(() => ctx.ui.notify(message), 300).unref?.();
+    setTimeout(() => ctx.ui.notify(message, level), 300).unref?.();
   });
 
   pi.registerCommand("compact-at", {
@@ -197,6 +216,7 @@ export default function (pi) {
         if (parsed.tokens > model.contextWindow) {
           return say(`${tokens(parsed.tokens)} is more than the context window of ${model.id}. ${allowedRange(model)}`, "error");
         }
+        if (parsed.tokens < MIN_THRESHOLD) return say(`${tokens(parsed.tokens)} is too low. ${allowedRange(model)}`, "error");
         threshold = parsed.tokens;
       }
 
@@ -209,7 +229,8 @@ export default function (pi) {
       const shown = threshold ?? model.contextWindow - (resolveReserve(result.after, model).reserve ?? PI_DEFAULT_RESERVE);
       const done = `Compaction threshold of ${keyOf(model)} ${reset ? "reset to its default," : "set to"} ${tokens(shown)} tokens.`;
       // Pi reads settings when it starts and on reload: this makes the running session use the new value.
-      globalThis[PENDING] = done;
+      const pending = { done, model, threshold: shown };
+      globalThis[PENDING] = pending;
       let failure = "";
       try {
         await ctx.waitForIdle();
@@ -218,7 +239,7 @@ export default function (pi) {
         failure = ` (reload failed: ${error.message})`;
       }
       // Still pending: no new session started. Interactive Pi refuses or fails a reload without throwing.
-      if (globalThis[PENDING] !== done) return;
+      if (globalThis[PENDING] !== pending) return;
       delete globalThis[PENDING];
       try {
         say(`${done} It applies after /reload or a restart${failure}.`, "warning");
