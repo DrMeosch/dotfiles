@@ -53,6 +53,9 @@ check_link ~/.tmux/dark.conf home/.tmux/dark.conf
 check_link ~/.tmux/light.conf home/.tmux/light.conf
 # Pi loads every file in this folder (the Jev capture and LiteLLM extensions among them).
 check_link ~/.pi/agent/extensions home/.pi/agent/extensions
+check_link ~/.pi/agent/AGENTS.md home/AGENTS.md
+# Pi writes to its settings.json, so it must be the machine's own file, not a link into the repo.
+[ -f ~/.pi/agent/settings.json ] && [ ! -L ~/.pi/agent/settings.json ] && ok "~/.pi/agent/settings.json seeded" || bad "~/.pi/agent/settings.json is missing or a link"
 # gui.nix is not imported on WSL, so the Alacritty files are only expected where the font is.
 if [ "${EXPECT_FONT:-}" = 1 ]; then
   [ -d ~/.config/alacritty ] && [ ! -L ~/.config/alacritty ] && ok "~/.config/alacritty is a real directory" || bad "~/.config/alacritty is not a real directory"

@@ -108,9 +108,13 @@ jobs:
       - name: Pi LiteLLM provider extension
         run: ./.github/scripts/test-pi-litellm-provider.mjs
 
+      # The machine's own settings.json: created from the repo's, and later defaults added to it.
+      - name: Pi settings seeding
+        run: ./.github/scripts/test-seed-pi-settings.sh
+
       # With a fake pi and a throwaway agent directory: the /compact-at command (parsing, saving in
       # settings.json, per-model values, reset) and the compaction defaults settings.json ships,
-      # against the model windows of a published pi-ai.
+      # against the model metadata of a published pi-ai, which the copied entries must match too.
       - name: Pi compaction threshold extension
         run: |
           npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/pi-ai" @earendil-works/pi-ai@1.11.0
