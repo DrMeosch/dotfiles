@@ -4,9 +4,12 @@
 // provider registers on a Pi whose catalog has no GPT-6.2 (before 1.6.0) and on one that has it,
 // and which failed model calls its streams make retryable.
 //
+// Also checks that the copies of Claude metadata the extension carries for an older Pi are the same ones
+// models.json gives the direct `anthropic` provider.
+//
 // Usage: test-pi-litellm-provider.mjs
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
@@ -101,6 +104,8 @@ export function createProvider(input) {
 // Pi loads the file as an ES module; a .mjs copy makes plain node do the same on every version.
 const copy = join(work, "litellm-provider.mjs");
 copyFileSync(EXTENSION, copy);
+mkdirSync(join(work, "lib"));
+copyFileSync(join(dirname(EXTENSION), "lib/pi-catalog.js"), join(work, "lib/pi-catalog.js"));
 const ext = await import(pathToFileURL(copy).href);
 const { catalog, gateway } = await import(pathToFileURL(join(piAi, "providers/all.js")).href);
 
@@ -234,6 +239,45 @@ test("any other model missing from the catalog is skipped and named in a warning
   assert.deepEqual(printed, ["litellm provider: not in Pi's built-in catalog, skipped: openai/gpt-6-luna"]);
   assert.deepEqual(notified, printed, "the interactive session shows the same warning");
   assert.ok(models["gpt-6.2-sol"] && models["gpt-6.2-astra"], "the GPT-6.2 models are not affected");
+});
+
+// The Claude models the extension carries a copy of for a Pi whose catalog lacks them (lib/pi-catalog.js).
+const { NOT_IN_OLDER_PI } = await import(pathToFileURL(join(dirname(EXTENSION), "lib/pi-catalog.js")).href);
+const CLAUDE_COPIES = Object.entries(NOT_IN_OLDER_PI)
+  .filter(([key]) => key.startsWith("anthropic/"))
+  .map(([key, copy]) => [key.slice("anthropic/".length), copy]);
+
+test("a Pi whose catalog lacks the newest Claude models gets them from the carried copy, on the gateway's /v1/messages root", () => {
+  assert.ok(CLAUDE_COPIES.length > 0);
+  const ids = CLAUDE_COPIES.map(([id]) => id);
+  const { models, printed, notified } = start(catalogWithout((id) => ids.includes(id)));
+  for (const [id, copy] of CLAUDE_COPIES) {
+    assert.deepEqual(models[id], { ...copy, id, provider: "litellm", baseUrl: GATEWAY });
+    assert.equal(copy.api, "anthropic-messages");
+  }
+  assert.deepEqual(printed, []);
+  assert.deepEqual(notified, []);
+});
+
+test("a Pi whose catalog has the newest Claude models keeps its own entries, whatever the copy says", () => {
+  const { models, printed } = start(catalogWithout(() => false));
+  for (const [id] of CLAUDE_COPIES) {
+    assert.deepEqual(models[id], { ...inCatalog("anthropic", id), provider: "litellm", baseUrl: GATEWAY });
+  }
+  assert.deepEqual(printed, []);
+});
+
+test("models.json gives the direct anthropic provider the same Claude copies, with no endpoint of their own", () => {
+  const { providers } = JSON.parse(readFileSync(join(REPO, "home/.pi/agent/models.json"), "utf8"));
+  const entries = Object.fromEntries(providers.anthropic.models.map((entry) => [entry.id, entry]));
+  assert.deepEqual(Object.keys(entries).sort(), CLAUDE_COPIES.map(([id]) => id).sort());
+  for (const [id, copy] of CLAUDE_COPIES) {
+    // models.json has no `type`: a model without one is a chat model. It also has no baseUrl or provider, so
+    // the provider's own baseUrl (a proxy set in models.json) applies and the vendor's stays the default.
+    const { type, ...expected } = copy;
+    assert.equal(type, "chat");
+    assert.deepEqual(entries[id], { id, ...expected });
+  }
 });
 
 // Pi 1.4.0's retryable-error pattern this relies on (pi-ai dist/utils/retry.js).

@@ -15,7 +15,72 @@
   "collapseChangelog": true,
   "tuiMode": "regular",
   "compaction": {
-    "keepRecentTokens": 8000
+    "keepRecentTokens": 8000,
+    "modelOverrides": {
+      "anthropic/claude-fable-5": {
+        "reserveTokens": 700000
+      },
+      "anthropic/claude-fable-5-1": {
+        "reserveTokens": 700000
+      },
+      "anthropic/claude-fable-5-2": {
+        "reserveTokens": 700000
+      },
+      "anthropic/claude-haiku-5-5": {
+        "reserveTokens": 700000
+      },
+      "anthropic/claude-opus-4-6": {
+        "reserveTokens": 700000
+      },
+      "anthropic/claude-opus-4-7": {
+        "reserveTokens": 700000
+      },
+      "anthropic/claude-opus-4-8": {
+        "reserveTokens": 700000
+      },
+      "anthropic/claude-opus-5": {
+        "reserveTokens": 700000
+      },
+      "anthropic/claude-opus-5-5": {
+        "reserveTokens": 700000
+      },
+      "anthropic/claude-opus-5-6": {
+        "reserveTokens": 700000
+      },
+      "anthropic/claude-sonnet-4-6": {
+        "reserveTokens": 700000
+      },
+      "anthropic/claude-sonnet-5": {
+        "reserveTokens": 700000
+      },
+      "anthropic/claude-sonnet-5-5": {
+        "reserveTokens": 700000
+      },
+      "anthropic/claude-sonnet-5-6": {
+        "reserveTokens": 700000
+      },
+      "litellm/claude-fable-5-2": {
+        "reserveTokens": 700000
+      },
+      "litellm/claude-fable-5-1": {
+        "reserveTokens": 700000
+      },
+      "litellm/claude-opus-5-6": {
+        "reserveTokens": 700000
+      },
+      "litellm/claude-opus-5-5": {
+        "reserveTokens": 700000
+      },
+      "litellm/claude-sonnet-5-6": {
+        "reserveTokens": 700000
+      },
+      "litellm/claude-sonnet-5-5": {
+        "reserveTokens": 700000
+      },
+      "litellm/claude-haiku-5-5": {
+        "reserveTokens": 700000
+      }
+    }
   },
   "packages": [
     "npm:pi-web-access@0.46.0",

@@ -103,10 +103,15 @@ jobs:
       - name: Pi Jev capture extension
         run: ./.github/scripts/test-pi-jev-capture.mjs
 
-      # With a fake pi and a fake model catalog: the litellm models on a Pi with and without GPT-6.2,
-      # and that a 499 from the gateway is made retryable.
+      # With a fake pi and a fake model catalog: the litellm models on a Pi with and without the newest
+      # GPT and Claude models, and that a 499 from the gateway is made retryable.
       - name: Pi LiteLLM provider extension
         run: ./.github/scripts/test-pi-litellm-provider.mjs
+
+      # With a fake pi and a throwaway agent directory: the /compact-at command (parsing, saving in
+      # settings.json, per-model values, reset) and the compaction defaults settings.json ships.
+      - name: Pi compaction threshold extension
+        run: ./.github/scripts/test-pi-compaction-threshold.mjs
 
       # Upgrade from the old single-symlink Alacritty layout and the dwm checkout,
       # in a throwaway home.
