@@ -58,11 +58,27 @@ const CLAUDE_5_6 = {
     supportsMidConvoEffort: true,
     supportsMidConvoSystemMessages: true,
     supportsMidConvoToolChanges: true,
-    supportsStrictTools: true,
+    // The one difference from Pi 1.11.0's entry. An older Pi lacks its fixes for strict tools on
+    // these models: a tool schema Anthropic rejects fails the whole request, and the stop reason
+    // `schema_enforcement_failed` is unknown.
+    supportsStrictTools: false,
   },
 };
 
 export const NOT_IN_OLDER_PI = {
+  // The entry of Pi 1.11.0's `openai` catalog; Pi has the model from 1.5.0 on.
+  "openai/gpt-6.1-terra": {
+    ...GPT_6_2,
+    name: "GPT-6.1 Terra",
+    thinkingLevelMap: { ...GPT_6_2.thinkingLevelMap, off: "none" },
+    cost: {
+      input: 1,
+      output: 5,
+      cacheRead: 0.05,
+      cacheWrite: 1.25,
+      tiers: [{ inputTokensAbove: 272000, input: 2, output: 7.5, cacheRead: 0.1, cacheWrite: 2.5 }],
+    },
+  },
   "openai/gpt-6.2-sol": {
     ...GPT_6_2,
     name: "GPT-6.2 Sol",

@@ -8,10 +8,10 @@
 // or `openai` catalog (api, thinking levels, prompt-cache and tool compat,
 // prices, context window). Claude therefore goes through the gateway's
 // /v1/messages and GPT through its /v1/responses, the way Pi talks to the
-// vendors directly, instead of both through /v1/chat/completions. The GPT-6.2
-// models and the newest Claude models (Opus 5.6, Sonnet 5.6, Fable 5.2), which
-// Pi's catalog only has from 1.6.0 (GPT-6.2), 1.5.1 (Fable 5.2) and 1.11.0 (the
-// 5.6 models) on, carry a copy of that metadata for an older Pi
+// vendors directly, instead of both through /v1/chat/completions. GPT-6.1
+// Terra, the GPT-6.2 models and the newest Claude models (Opus 5.6, Sonnet 5.6,
+// Fable 5.2), which Pi's catalog only has from 1.5.0 (Terra), 1.6.0 (GPT-6.2),
+// 1.5.1 (Fable 5.2) and 1.11.0 (the 5.6 models) on, carry a copy of that metadata for an older Pi
 // (lib/pi-catalog.js).
 //
 // The provider streams Claude like Pi's built-in `anthropic` provider and GPT
@@ -32,7 +32,7 @@ const CLAUDE = [
   "claude-sonnet-5-5",
   "claude-haiku-5-5",
 ];
-const GPT = ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna", "gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-luna", "gpt-5.6-terra"];
+const GPT = ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna", "gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-luna", "gpt-5.6-terra"];
 
 // A model call the gateway answered with HTTP 499 ("Client Closed Request"): a
 // hop behind Pi (the gateway or what it calls) dropped its request for this call
@@ -80,20 +80,18 @@ export default function (pi) {
   const root = configured.replace(/\/+$/, "").replace(/\/v1$/, "");
 
   const missing = [];
-  const derive = (provider, id, baseUrl, { from = id, name } = {}) => {
-    const model = getBuiltinModel(provider, from) ?? NOT_IN_OLDER_PI[`${provider}/${from}`];
+  const derive = (provider, id, baseUrl) => {
+    const model = getBuiltinModel(provider, id) ?? NOT_IN_OLDER_PI[`${provider}/${id}`];
     if (!model) {
-      missing.push(id === from ? `${provider}/${from}` : `${id} (from ${provider}/${from})`);
+      missing.push(`${provider}/${id}`);
       return undefined;
     }
-    return { ...model, id, name: name ?? model.name, provider: "litellm", baseUrl };
+    return { ...model, id, provider: "litellm", baseUrl };
   };
 
   const models = [
     ...CLAUDE.map((id) => derive("anthropic", id, root)),
     ...GPT.map((id) => derive("openai", id, `${root}/v1`)),
-    // Not in Pi's catalog yet: same prices as gpt-6.1-sol (see models.json).
-    derive("openai", "gpt-6.1-terra", `${root}/v1`, { from: "gpt-6.1-sol", name: "GPT-6.1 Terra" }),
   ].filter(Boolean);
 
   // A model missing from Pi's catalog is skipped, which can also change which

@@ -359,3 +359,12 @@ test("other failures, cancellations and replies are left alone", async () => {
     }
   }
 });
+
+test("GPT-6.1 Terra has its own metadata, from the catalog or else from the carried copy", () => {
+  const terra = "gpt-6.1-terra";
+  const carried = start(catalogWithout((id) => id === terra));
+  assert.deepEqual(carried.models[terra], { ...NOT_IN_OLDER_PI[`openai/${terra}`], id: terra, provider: "litellm", baseUrl: `${GATEWAY}/v1` });
+  assert.equal(carried.models[terra].cost.input, 1, "not the price of gpt-6.1-sol");
+  assert.deepEqual(carried.printed, []);
+  assert.equal(start(catalogWithout(() => false)).models[terra].name, `${terra} (catalog)`);
+});

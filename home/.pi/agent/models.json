@@ -1,20 +1,6 @@
 {
   "providers": {
     "openai-codex": {
-      "modelOverrides": {
-        "gpt-5.6-luna": {
-          "contextWindow": 272000
-        },
-        "gpt-5.6-sol": {
-          "contextWindow": 272000
-        },
-        "gpt-5.6-terra": {
-          "contextWindow": 272000
-        },
-        "gpt-6.1-sol": {
-          "contextWindow": 272000
-        }
-      },
       "models": [
         {
           "id": "gpt-6.2-sol",
@@ -33,7 +19,7 @@
             "xhigh": "xhigh",
             "max": "max"
           },
-          "contextWindow": 272000,
+          "contextWindow": 500000,
           "maxTokens": 128000,
           "cost": {
             "input": 2,
@@ -129,7 +115,7 @@
             "image"
           ],
           "thinkingLevelMap": {
-            "off": null,
+            "off": "none",
             "minimal": "low",
             "low": "low",
             "medium": "medium",
@@ -137,20 +123,20 @@
             "xhigh": "xhigh",
             "max": "max"
           },
-          "contextWindow": 272000,
+          "contextWindow": 500000,
           "maxTokens": 128000,
           "cost": {
-            "input": 2,
-            "output": 10,
-            "cacheRead": 0.1,
-            "cacheWrite": 2.5,
+            "input": 1,
+            "output": 5,
+            "cacheRead": 0.05,
+            "cacheWrite": 1.25,
             "tiers": [
               {
                 "inputTokensAbove": 272000,
-                "input": 4,
-                "output": 15,
-                "cacheRead": 0.2,
-                "cacheWrite": 5
+                "input": 2,
+                "output": 7.5,
+                "cacheRead": 0.1,
+                "cacheWrite": 2.5
               }
             ]
           },
@@ -158,7 +144,8 @@
             "supportsOpenAIGrammarTools": true,
             "supportsAdditionalTools": true,
             "supportsToolSearch": true,
-            "supportsMidConvoSystemMessages": true
+            "supportsMidConvoSystemMessages": true,
+            "supportsMidConvoEffort": true
           },
           "inputLimits": {
             "images": {
@@ -275,7 +262,7 @@
             "supportsMidConvoEffort": true,
             "supportsMidConvoSystemMessages": true,
             "supportsMidConvoToolChanges": true,
-            "supportsStrictTools": true
+            "supportsStrictTools": false
           },
           "cost": {
             "input": 4,
@@ -326,7 +313,7 @@
             "supportsMidConvoEffort": true,
             "supportsMidConvoSystemMessages": true,
             "supportsMidConvoToolChanges": true,
-            "supportsStrictTools": true
+            "supportsStrictTools": false
           },
           "cost": {
             "input": 2,
