@@ -10,8 +10,9 @@
 // /v1/messages and GPT through its /v1/responses, the way Pi talks to the
 // vendors directly, instead of both through /v1/chat/completions. The GPT-6.2
 // models and the newest Claude models (Opus 5.6, Sonnet 5.6, Fable 5.2), which
-// Pi's catalog only has from 1.6.0 and 1.11.0 on, carry a copy of that metadata
-// for an older Pi (lib/pi-catalog.js).
+// Pi's catalog only has from 1.6.0 (GPT-6.2), 1.5.1 (Fable 5.2) and 1.11.0 (the
+// 5.6 models) on, carry a copy of that metadata for an older Pi
+// (lib/pi-catalog.js).
 //
 // The provider streams Claude like Pi's built-in `anthropic` provider and GPT
 // like its built-in `openai` provider, with one change: a model call the gateway

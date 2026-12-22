@@ -42,9 +42,9 @@ export function defaultThreshold(model) {
   return claude && model.contextWindow > CLAUDE_DEFAULT_THRESHOLD ? CLAUDE_DEFAULT_THRESHOLD : undefined;
 }
 
-/** `300k`, `1.5m`, `300000` or `300,000` as a token count: `{ tokens }`, or `{ error }` for anything else or a count of zero or less. */
+/** `300k`, `1.5m` or `300000` as a token count: `{ tokens }`, or `{ error }` for anything else or a count of zero or less. */
 export function parseThreshold(text) {
-  const match = /^(-?)(\d+(?:\.\d+)?|\.\d+)([km]?)$/i.exec(text.trim().replace(/[,_]/g, ""));
+  const match = /^(-?)(\d+(?:\.\d+)?)([km]?)$/i.exec(text.trim());
   if (!match) return { error: `"${text.trim()}" is not a token count.` };
   const value = Number(match[2]) * UNITS[match[3].toLowerCase()];
   if (match[1] === "-" || value <= 0) return { error: `${text.trim()} is not above zero.` };
@@ -188,7 +188,7 @@ export default function (pi) {
       if (!arg) return say(describe(pi.getSettings(), model));
 
       let threshold;
-      const reset = /^(reset|default)$/i.test(arg);
+      const reset = /^reset$/i.test(arg);
       if (reset) {
         threshold = defaultThreshold(model);
       } else {
@@ -210,12 +210,20 @@ export default function (pi) {
       const done = `Compaction threshold of ${keyOf(model)} ${reset ? "reset to its default," : "set to"} ${tokens(shown)} tokens.`;
       // Pi reads settings when it starts and on reload: this makes the running session use the new value.
       globalThis[PENDING] = done;
+      let failure = "";
       try {
         await ctx.waitForIdle();
         await ctx.reload();
       } catch (error) {
-        delete globalThis[PENDING];
-        say(`${done} It applies after /reload or a restart (reload failed: ${error.message}).`, "warning");
+        failure = ` (reload failed: ${error.message})`;
+      }
+      // Still pending: no new session started. Interactive Pi refuses or fails a reload without throwing.
+      if (globalThis[PENDING] !== done) return;
+      delete globalThis[PENDING];
+      try {
+        say(`${done} It applies after /reload or a restart${failure}.`, "warning");
+      } catch {
+        // A reload that failed halfway leaves this context stale, with no way to notify through it.
       }
     },
   });

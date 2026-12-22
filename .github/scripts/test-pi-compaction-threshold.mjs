@@ -3,7 +3,8 @@
 // and a throwaway agent directory, so it needs no pi: how a value is parsed and checked, what is saved
 // in settings.json and what is left alone, the default of a model, resetting, and that the value belongs
 // to one model and is still there for the next start. It also checks the compaction defaults that
-// settings.json ships against the extension's own rule.
+// settings.json ships against the context windows of the offered Claude models, taken from a published
+// pi-ai package: PI_AI_DIR is its directory. Without it that one test is skipped, except in CI.
 //
 // Usage: test-pi-compaction-threshold.mjs
 import assert from "node:assert/strict";
@@ -52,7 +53,7 @@ const codexGpt = model("openai-codex", "gpt-test", 272000);
  * Pi with the extension loaded and `current` selected. Like Pi, settings are read from the file again after
  * a reload (which loads the extension anew, as a new runtime), and `notes` collects every notification.
  */
-function startPi(current, { reloadFails } = {}) {
+function startPi(current, { reloadFails, reloadRefused } = {}) {
   const session = { model: current, notes: [], reloads: 0 };
   const load = () => {
     const handlers = {};
@@ -76,6 +77,7 @@ function startPi(current, { reloadFails } = {}) {
     waitForIdle: async () => {},
     reload: async () => {
       if (reloadFails) throw new Error("reload failed");
+      if (reloadRefused) return; // interactive Pi: warns by itself and resolves
       session.reloads++;
       load();
       session.start();
@@ -92,10 +94,10 @@ function startPi(current, { reloadFails } = {}) {
 }
 
 test("a threshold is a number of tokens, with an optional k or m", () => {
-  for (const [text, expected] of [["300k", 300000], ["300K", 300000], ["300000", 300000], ["300,000", 300000], ["1.5m", 1500000], [" 250k ", 250000], ["0.5k", 500], ["1", 1], ["1.1k", 1100]]) {
+  for (const [text, expected] of [["300k", 300000], ["300K", 300000], ["300000", 300000], ["1.5m", 1500000], [" 250k ", 250000], ["0.5k", 500], ["1", 1], ["1.1k", 1100]]) {
     assert.deepEqual(ext.parseThreshold(text), { tokens: expected }, text);
   }
-  for (const text of ["", "abc", "k", "300kk", "1e3", "300 tokens", "-5", "-300k", "0", "0k", "0.0", "1.5", "0.0001k", "NaN", "Infinity"]) {
+  for (const text of ["", "abc", "k", "300kk", "1e3", "300 tokens", "-5", "-300k", "0", "0k", "0.0", "1.5", "0.0001k", "NaN", "Infinity", "2,5k", "300,000", "300_000", ".5m"]) {
     const result = ext.parseThreshold(text);
     assert.equal(typeof result.error, "string", `${JSON.stringify(text)} is rejected`);
     assert.equal(result.tokens, undefined);
@@ -263,7 +265,7 @@ test("reset restores the model's default: the shipped Claude threshold, or Pi's 
 test("a value that is not a number, is zero or below, or does not fit the window is refused with the allowed range", async () => {
   const dir = agentDir({ theme: "x" });
   const pi = startPi(gpt);
-  for (const value of ["abc", "0", "-100k", "1.5", "272001", "300k", "2m"]) {
+  for (const value of ["abc", "0", "-100k", "1.5", "272001", "300k", "2m", "2,5k", "100,000", "default"]) {
     const notes = await pi.run(value);
     assert.equal(notes.length, 1, value);
     assert.equal(notes[0].level, "error", value);
@@ -319,6 +321,20 @@ test("when the reload fails the value is still saved and the user is told how it
   assert.equal(globalThis[Symbol.for("compact-at.pending-confirmation")], undefined, "no stale confirmation is left for a later session");
 });
 
+test("a reload that resolves without reloading is reported, and no confirmation is left behind", async () => {
+  const dir = agentDir({});
+  const pi = startPi(gpt, { reloadRefused: true });
+  const notes = await pi.run("100k");
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].level, "warning");
+  assert.match(notes[0].message, /set to 100,000 tokens.*after \/reload or a restart/);
+  assert.deepEqual(read(dir).compaction.modelOverrides["openai/gpt-test"], { reserveTokens: 172000 });
+  pi.notes.length = 0;
+  pi.start();
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.deepEqual(pi.notes, []);
+});
+
 test("a session start without a pending confirmation says nothing", async () => {
   agentDir({});
   const pi = startPi(gpt);
@@ -327,17 +343,31 @@ test("a session start without a pending confirmation says nothing", async () => 
   assert.deepEqual(pi.notes, []);
 });
 
-test("the compaction defaults that settings.json ships agree with the extension's rule", () => {
+const PI_AI = process.env.PI_AI_DIR;
+const skip = !PI_AI && !process.env.CI && "PI_AI_DIR is not set";
+
+test("settings.json gives every offered Claude model with a larger window the default threshold", { skip }, async () => {
+  assert.ok(PI_AI, "PI_AI_DIR names the pi-ai package to take the model metadata from");
+  symlinkSync(resolve(PI_AI), join(work, "node_modules/@earendil-works/pi-ai"));
+  const provider = join(work, "litellm-provider.mjs");
+  copyFileSync(join(dirname(EXTENSION), "litellm-provider.js"), provider);
+  mkdirSync(join(work, "lib"));
+  copyFileSync(join(dirname(EXTENSION), "lib/pi-catalog.js"), join(work, "lib/pi-catalog.js"));
+
+  let litellm;
+  process.env.LITELLM_BASE_URL = "https://gateway.example";
+  (await import(pathToFileURL(provider).href)).default({ on: () => {}, registerProvider: (registered) => (litellm = registered.getModels()) });
+  const { getBuiltinModels } = await import(pathToFileURL(join(resolve(PI_AI), "dist/providers/all.js")).href);
+  const added = JSON.parse(readFileSync(join(REPO, "home/.pi/agent/models.json"), "utf8")).providers.anthropic.models;
+  const anthropic = new Map([...getBuiltinModels("anthropic"), ...added].map((m) => [m.id, { ...m, provider: "anthropic" }]));
+
   const { compaction } = JSON.parse(readFileSync(SHIPPED_SETTINGS, "utf8"));
-  const overrides = compaction.modelOverrides;
-  assert.ok(overrides && Object.keys(overrides).length > 0, "settings.json ships per-model defaults");
-  for (const [key, entry] of Object.entries(overrides)) {
-    const [provider, ...id] = key.split("/");
-    assert.ok(["anthropic", "litellm"].includes(provider) && id.join("/").startsWith("claude-"), `${key} is a Claude model on anthropic or litellm`);
-    assert.ok(Number.isSafeInteger(entry.reserveTokens) && entry.reserveTokens > 0, `${key} has a reserve`);
-    // The window such a reserve belongs to: the rule must give this model its default threshold.
-    const window = entry.reserveTokens + ext.CLAUDE_DEFAULT_THRESHOLD;
-    assert.equal(ext.defaultThreshold(model(provider, id.join("/"), window)), ext.CLAUDE_DEFAULT_THRESHOLD, key);
+  for (const offered of [litellm, [...anthropic.values()]]) {
+    const large = offered.filter((m) => m.id.startsWith("claude-") && m.contextWindow > ext.CLAUDE_DEFAULT_THRESHOLD);
+    assert.ok(large.length > 0);
+    for (const { provider: name, id, contextWindow } of large) {
+      const reserve = compaction.modelOverrides[`${name}/${id}`]?.reserveTokens;
+      assert.equal(contextWindow - reserve, ext.CLAUDE_DEFAULT_THRESHOLD, `${name}/${id}`);
+    }
   }
-  assert.equal(new Set(Object.values(overrides).map((entry) => entry.reserveTokens)).size, 1, "all share one window, so one reserve");
 });
