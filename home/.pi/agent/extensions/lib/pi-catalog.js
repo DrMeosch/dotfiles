@@ -79,6 +79,18 @@ export const NOT_IN_OLDER_PI = {
       tiers: [{ inputTokensAbove: 272000, input: 2, output: 7.5, cacheRead: 0.1, cacheWrite: 2.5 }],
     },
   },
+  // The entry of Pi 1.10.0's `openai` catalog, the first release that has the model.
+  "openai/gpt-6.3-astra": {
+    ...GPT_6_2,
+    name: "GPT-6.3 Astra",
+    cost: {
+      input: 8,
+      output: 40,
+      cacheRead: 0.4,
+      cacheWrite: 10,
+      tiers: [{ inputTokensAbove: 272000, input: 16, output: 60, cacheRead: 0.8, cacheWrite: 20 }],
+    },
+  },
   "openai/gpt-6.2-sol": {
     ...GPT_6_2,
     name: "GPT-6.2 Sol",
