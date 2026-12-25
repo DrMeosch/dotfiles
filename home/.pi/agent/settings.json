@@ -89,6 +89,9 @@
       "openai-codex/gpt-6.2-sol": {
         "reserveTokens": 250000
       },
+      "litellm/gpt-6.3-astra": {
+        "reserveTokens": 40000
+      },
       "litellm/gpt-6.2-sol": {
         "reserveTokens": 40000
       },
