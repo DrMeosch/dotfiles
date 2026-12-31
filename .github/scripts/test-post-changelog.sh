@@ -21,6 +21,11 @@ case "$1 $2" in
   "issue view")   echo "NODE" ;;
   "issue comment") jq -cn --arg b "$5" '{user: {login: "github-actions[bot]"}, body: $b}' >> "$STUB_DIR/comments" ;;
   "api --paginate") jq -rs "${@: -1}" "$STUB_DIR/comments" 2>/dev/null || true ;;
+  "api repos/o/r/commits/"*)
+    case "$2" in */aaa/*|*/bbb/*) echo 21 ;; */ccc/*) echo 22 ;; esac ;;
+  "api repos/o/r/pulls/"*)
+    jq -n --arg n "${2##*/}" '{html_url: "https://github.com/o/r/pull/\($n)", title: "T", body: "## Changelog\nAdded: from \($n)",
+      merge_commit_sha: "0123456789abcdef", merged_at: "2026-12-31T00:00:00Z"}' ;;
 esac
 exit 0
 STUB
@@ -72,5 +77,17 @@ check "race: closes the newer duplicate" "$(logged 'issue close 7 ')"
 check "race: does not close the oldest" "$([ "$(logged 'issue close 6 ')" = no ] && echo ok || echo no)"
 check "race: does not pin the duplicate" "$([ "$(logged 'pinIssue')" = no ] && echo ok || echo no)"
 check "race: posts to the oldest" "$(logged 'issue comment 6 ')"
+
+# A push: two commits of PR 21, one of PR 22, one without a pull request.
+push() {
+  : > "$tmp/log"
+  PATH="$tmp:$PATH" STUB_LOG="$tmp/log" STUB_DIR="$tmp" COMMITS="$1" GH_REPO=o/r \
+    "${SCRIPT%.sh}-push.sh" >/dev/null 2>&1
+}
+rm -f "$tmp/comments"; echo 7 > "$tmp/issue"
+check "push: succeeds" "$(push 'aaa bbb ccc ddd' && echo ok || echo no)"
+check "push: one comment per merged pull request" "$([ "$(ncomments)" = 2 ] && echo ok || echo no)"
+check "push: comment carries the pull request's lines" "$(jq -r .body "$tmp/comments" | grep -qx 'Added: from 22' && echo ok || echo no)"
+check "push: without a pull request posts nothing" "$(push ddd && [ "$(ncomments)" = 2 ] && echo ok || echo no)"
 
 exit "$fail"
