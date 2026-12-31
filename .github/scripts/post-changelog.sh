@@ -19,6 +19,7 @@ marker="<!-- changelog-feed pr=${PR_NUMBER} -->"
 zwsp="$(printf '\342\200\213')"
 section="${section//@/@$zwsp}"
 title="${PR_TITLE//@/@$zwsp}"
+# shellcheck disable=SC2016 # literal backticks in the format
 comment="$(printf '%s\n**%s** - [#%s](%s) %s\n\nMerge commit: [`%s`](%s)\n\n%s\n' \
   "$marker" "${MERGED_AT%%T*}" "$PR_NUMBER" "$PR_URL" "$title" "${MERGE_SHA:0:7}" "$commit_url" "$section")"
 
@@ -46,6 +47,7 @@ if [ -z "$number" ]; then
   number="${number:-$mine}"
   if [ "$number" = "$mine" ]; then
     node_id="$(gh issue view "$mine" --json id --jq .id)"
+    # shellcheck disable=SC2016 # GraphQL variable, not a shell one
     gh api graphql -f query='mutation($id: ID!) { pinIssue(input: {issueId: $id}) { issue { number } } }' \
       -f id="$node_id" >/dev/null || echo "warning: could not pin issue #$mine" >&2
   fi
